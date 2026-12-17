@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Unity Build Automation: rebuild split assets in the temporary checkout only.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "Nandeo falhou na linha $LINENO" >&2' ERR
 cd "$(dirname "$0")"
 project='Pipa-Verse/PipaVerse-Unity63'
 manifest='ARQUIVOS_GRANDES_PARTES.txt'
@@ -59,7 +60,12 @@ echo "Arquivos verificados: $restored"
 # The Unity target uses the root of the Nandeo checkout.
 if [[ "$PWD" != "$root" ]]; then
     for folder in Assets Packages ProjectSettings; do
-        [[ -d "$project/$folder" && ! -e "$root/$folder" ]] || exit 1
+        [[ -d "$project/$folder" && ! -L "$root/$folder" ]] || { echo "Pasta invalida: $folder"; exit 1; }
+        if [[ -e "$root/$folder" ]]; then
+            echo "Preservando pasta anterior: $folder"
+            mkdir -p "$root/.nandeo-backup"
+            mv -- "$root/$folder" "$root/.nandeo-backup/$folder"
+        fi
     done
     for folder in Assets Packages ProjectSettings; do
         mv -- "$project/$folder" "$root/"
@@ -70,7 +76,7 @@ fi
 # Reuse PC avatar code in WebGL. The vendor package flag remains off.
 settings=ProjectSettings/ProjectSettings.asset
 sed -i 's/^    WebGL: UNITY_POST_PROCESSING_STACK_V2/    WebGL: GENIES_SDK;UNITY_POST_PROCESSING_STACK_V2/' "$settings"
-grep -q '^    WebGL: GENIES_SDK;' "$settings"
+grep -q '^    WebGL: GENIES_SDK;' "$settings" || { echo 'Perfil de avatares ausente'; exit 1; }
 mkdir -p Assets/Editor
 cat > Assets/Editor/NandeoMobileImport.cs <<'CS'
 using UnityEngine;
