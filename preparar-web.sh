@@ -5,6 +5,24 @@ cd "$(dirname "$0")"
 project='Pipa-Verse/PipaVerse-Unity63'
 manifest='ARQUIVOS_GRANDES_PARTES.txt'
 scene="$project/Assets/PipaVerse/Cenas/ReeloCity.unity"
+# Nandeo is a private build wrapper. All source writes stay in a fresh checkout.
+revision=51ad39740dd360bd40178168dc8d2ba8c41e04ff
+root=$(pwd)
+if [[ ! -f "$manifest" ]]; then
+    stage=$(mktemp -d "$root/.web-source.XXXXXXXX")
+    git init -q "$stage"
+    cd "$stage"
+    git config core.longpaths true
+    git config core.autocrlf false
+    git remote add origin https://github.com/Pipa-Verso/Pipa-Verso.git
+    git remote set-url --push origin DISABLED
+    git config remote.origin.promisor true
+    git config remote.origin.partialclonefilter blob:none
+    git sparse-checkout set "$project"
+    GIT_TERMINAL_PROMPT=0 git fetch --depth=1 --filter=blob:none origin "$revision"
+    git checkout --detach FETCH_HEAD
+    [[ $(git rev-parse HEAD) == "$revision" ]]
+fi
 [[ -s "$manifest" && -d "$project/Assets" ]] || { echo 'Projeto ou manifesto ausente' >&2; exit 1; }
 restored=0
 while IFS=$'\t' read -r path count digest || [[ -n "$path" ]]; do
@@ -34,3 +52,14 @@ while IFS=$'\t' read -r path count digest || [[ -n "$path" ]]; do
 done < "$manifest"
 [[ -s "$scene" && "$restored" -gt 0 ]] || { echo 'ReeloCity ausente ou manifesto vazio' >&2; exit 1; }
 echo "Arquivos verificados: $restored"
+# The Unity target uses the root of the Nandeo checkout.
+if [[ "$PWD" != "$root" ]]; then
+    for folder in Assets Packages ProjectSettings; do
+        [[ -d "$project/$folder" && ! -e "$root/$folder" ]] || exit 1
+    done
+    for folder in Assets Packages ProjectSettings; do
+        mv -- "$project/$folder" "$root/"
+    done
+    cd "$root"
+    [[ "$stage" == "$root"/.web-source.* ]] && rm -rf -- "$stage"
+fi
