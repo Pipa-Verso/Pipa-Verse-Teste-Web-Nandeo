@@ -67,3 +67,29 @@ if [[ "$PWD" != "$root" ]]; then
     cd "$root"
     [[ "$stage" == "$root"/.web-source.* ]] && rm -rf -- "$stage"
 fi
+# Reuse PC avatar code in WebGL. The vendor package flag remains off.
+settings=ProjectSettings/ProjectSettings.asset
+sed -i 's/^    WebGL: UNITY_POST_PROCESSING_STACK_V2/    WebGL: GENIES_SDK;UNITY_POST_PROCESSING_STACK_V2/' "$settings"
+grep -q '^    WebGL: GENIES_SDK;' "$settings"
+mkdir -p Assets/Editor
+cat > Assets/Editor/NandeoMobileImport.cs <<'CS'
+using UnityEngine;
+using UnityEditor;
+public sealed class NandeoMobileImport : AssetPostprocessor {
+    void OnPreprocessTexture() {
+        if (!assetPath.StartsWith("Assets/") || assetPath.Contains("/Editor/")) return;
+        var t = (TextureImporter)assetImporter;
+        if (t.textureShape != TextureImporterShape.Texture2D) return;
+        if (t.textureType != TextureImporterType.Default && t.textureType != TextureImporterType.NormalMap && t.textureType != TextureImporterType.Sprite) return;
+        var w = t.GetPlatformTextureSettings("WebGL");
+        int limit = t.textureType == TextureImporterType.Sprite || assetPath.ToLowerInvariant().Contains("/ui/") ? 1024 : 256;
+        w.name = "WebGL";
+        w.maxTextureSize = Mathf.Min(w.overridden ? w.maxTextureSize : t.maxTextureSize, limit);
+        w.overridden = true;
+        w.format = TextureImporterFormat.Automatic;
+        w.textureCompression = TextureImporterCompression.Compressed;
+        t.SetPlatformTextureSettings(w);
+    }
+}
+CS
+echo 'Nandeo: WebGL com avatares de PC e texturas para celular'
