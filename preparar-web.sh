@@ -5,22 +5,26 @@ cd "$(dirname "$0")"
 project='Pipa-Verse/PipaVerse-Unity63'
 manifest='ARQUIVOS_GRANDES_PARTES.txt'
 scene="$project/Assets/PipaVerse/Cenas/ReeloCity.unity"
-# Nandeo is a private build wrapper. All source writes stay in a fresh checkout.
+# Nandeo is an isolated build wrapper. All source writes stay in a fresh checkout.
 revision=51ad39740dd360bd40178168dc8d2ba8c41e04ff
 root=$(pwd)
 if [[ ! -f "$manifest" ]]; then
     stage=$(mktemp -d "$root/.web-source.XXXXXXXX")
-    git init -q "$stage"
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
+    export GIT_TERMINAL_PROMPT=0
     cd "$stage"
+    git init -q .
+    [[ -d .git && $(git rev-parse --git-dir) == .git ]] || { echo 'Checkout isolado indisponivel'; exit 1; }
+    echo 'Nandeo: baixando a copia do projeto'
     git config core.longpaths true
     git config core.autocrlf false
-    git remote add origin https://github.com/Pipa-Verso/Pipa-Verso.git
-    git remote set-url --push origin DISABLED
-    git config remote.origin.promisor true
-    git config remote.origin.partialclonefilter blob:none
+    git remote add pcsource https://github.com/Pipa-Verso/Pipa-Verso.git
+    git remote set-url --push pcsource DISABLED
+    git config remote.pcsource.promisor true
+    git config remote.pcsource.partialclonefilter blob:none
     git sparse-checkout set "$project"
-    GIT_TERMINAL_PROMPT=0 git fetch --depth=1 --filter=blob:none origin "$revision"
-    git checkout --detach FETCH_HEAD
+    GIT_TERMINAL_PROMPT=0 git fetch --depth=1 --filter=blob:none pcsource "$revision"
+    git -c http.version=HTTP/1.1 checkout --detach FETCH_HEAD
     [[ $(git rev-parse HEAD) == "$revision" ]]
 fi
 [[ -s "$manifest" && -d "$project/Assets" ]] || { echo 'Projeto ou manifesto ausente' >&2; exit 1; }
