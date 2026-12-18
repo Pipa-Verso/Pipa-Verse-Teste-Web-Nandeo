@@ -127,6 +127,108 @@ fi
 settings=ProjectSettings/ProjectSettings.asset
 sed -i '/^  scriptingDefineSymbols:/,/^  [^ ]/s/^    WebGL: .*/    WebGL: GENIES_SDK;TOOLBOX_FORCE_DEFAULT_LISTS;UNITY_POST_PROCESSING_STACK_V2/' "$settings"
 grep -q '^    WebGL: GENIES_SDK;' "$settings" || { echo 'Perfil de avatares ausente'; exit 1; }
+# Avoid duplicating geometry in combined meshes for the mobile test.
+if ! grep -q '^  - m_BuildTarget: WebGL
+cat > Assets/Editor/NandeoMobileImport.cs <<'CS'
+using UnityEngine;
+using UnityEditor;
+public sealed class NandeoMobileImport : AssetPostprocessor {
+    void OnPreprocessTexture() {
+        if (!assetPath.StartsWith("Assets/") || assetPath.Contains("/Editor/")) return;
+        var t = (TextureImporter)assetImporter;
+        if (t.textureShape != TextureImporterShape.Texture2D) return;
+        if (t.textureType != TextureImporterType.Default && t.textureType != TextureImporterType.NormalMap && t.textureType != TextureImporterType.Sprite) return;
+        var w = t.GetPlatformTextureSettings("WebGL");
+        int limit = t.textureType == TextureImporterType.Sprite || assetPath.ToLowerInvariant().Contains("/ui/") ? 1024 : 256;
+        w.name = "WebGL";
+        w.maxTextureSize = Mathf.Min(w.overridden ? w.maxTextureSize : t.maxTextureSize, limit);
+        w.overridden = true;
+        w.format = TextureImporterFormat.Automatic;
+        w.textureCompression = TextureImporterCompression.Compressed;
+        t.SetPlatformTextureSettings(w);
+    }
+}
+CS
+echo 'Nandeo: WebGL com avatares de PC e texturas para celular' "$settings"; then
+    sed -i '/^  m_BuildTargetBatching:/a\  - m_BuildTarget: WebGL\n    m_StaticBatching: 0\n    m_DynamicBatching: 0' "$settings"
+fi
+# Reduce embedded building images before glTF import, without changing geometry or IDs.
+# Only the temporary Windows builder runs this block. No external packages needed.
+if [[ -d Assets/PipaVerse/Cenario/ReeloCity ]] && command -v powershell.exe >/dev/null && command -v cygpath >/dev/null; then
+mkdir .nandeo-images
+cat > .nandeo-images/resize.ps1 <<'PS'
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+foreach ($f in Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.src') {
+    $image = $null; $dest = $null; $graphics = $null
+    try {
+        $image = [System.Drawing.Image]::FromFile($f.FullName)
+        $scale = 256.0 / [Math]::Max($image.Width,$image.Height)
+        if ($scale -ge 1) { continue }
+        $w = [Math]::Max(1,[int]($image.Width*$scale))
+        $h = [Math]::Max(1,[int]($image.Height*$scale))
+        $dest = [System.Drawing.Bitmap]::new($w,$h)
+        $graphics = [System.Drawing.Graphics]::FromImage($dest)
+        $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $graphics.DrawImage($image,0,0,$w,$h)
+        $dest.Save($f.FullName+'.tmp',$image.RawFormat)
+        [System.IO.File]::Move($f.FullName+'.tmp',$f.FullName+'.new')
+    } catch { Write-Warning ('Original retained: '+$f.Name) }
+    finally { foreach ($obj in @($graphics,$dest,$image)) { if ($null -ne $obj) { $obj.Dispose() } } }
+}
+PS
+cat > .nandeo-images/textures.rb <<'RB'
+require 'json'
+require 'digest/sha2'
+mode = ARGV.fetch(0)
+replaced = 0
+Dir.glob('Assets/PipaVerse/Cenario/ReeloCity/**/*.[gG][lL][bB]').each do |file|
+  data = File.binread(file)
+  magic, version, length, size, type = data.unpack('a4VVVa4')
+  next unless magic == 'glTF' && version == 2 && length == data.bytesize && type == 'JSON'
+  offset = 20 + size
+  bytes, tag = data.byteslice(offset,8).unpack('Va4')
+  offset += 8
+  next unless tag == "BIN\0" && offset + bytes == length
+  doc = JSON.parse(data.byteslice(20,size))
+  views = doc.fetch('bufferViews',[])
+  edits = 0
+  doc.fetch('images',[]).each do |im|
+    next unless im['bufferView'] && ['image/png','image/jpeg'].include?(im['mimeType'])
+    view = views.fetch(im['bufferView'])
+    next unless view['buffer'] == 0
+    start = view.fetch('byteOffset',0)
+    n = view.fetch('byteLength')
+    next if start < 0 || n < 1 || start + n > bytes
+    src = data.byteslice(offset+start,n)
+    path = '.nandeo-images/'+Digest::SHA256.hexdigest(src)+'.src'
+    if mode == 'extract'
+      File.binwrite(path,src) unless File.exist?(path)
+      next
+    end
+    next unless File.file?(path+'.new')
+    small = File.binread(path+'.new')
+    next unless small.bytesize.between?(16,n-1) && small[0,2] == src[0,2]
+    next if views.any? { |v| v != view && v['buffer'] == 0 && v.fetch('byteOffset',0) < start+n && v.fetch('byteOffset',0)+v['byteLength'] > start }
+    data[offset+start,n] = small.ljust(n,"\0")
+    view['byteLength'] = small.bytesize
+    edits += 1
+  end
+  next if edits == 0
+  json = JSON.generate(doc).b
+  json << ' ' until json.bytesize % 4 == 0
+  binary = data.byteslice(offset-8,bytes+8)
+  header = ['glTF',2,20+json.bytesize+binary.bytesize,json.bytesize,'JSON'].pack('a4VVVa4')
+  File.binwrite(file,header+json+binary)
+  replaced += edits
+end
+puts "Nandeo GLB #{mode}: #{replaced} imagens reduzidas"
+RB
+ruby .nandeo-images/textures.rb extract
+powershell.exe -NoProfile -NonInteractive -File "$(cygpath -w "$PWD/.nandeo-images/resize.ps1")"
+ruby .nandeo-images/textures.rb apply
+rm -rf -- .nandeo-images
+fi
 mkdir -p Assets/Editor
 cat > Assets/Editor/NandeoMobileImport.cs <<'CS'
 using UnityEngine;
