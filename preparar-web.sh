@@ -7,7 +7,7 @@ project='Pipa-Verse/PipaVerse-Unity63'
 manifest='ARQUIVOS_GRANDES_PARTES.txt'
 scene="$project/Assets/PipaVerse/Cenas/ReeloCity.unity"
 # Nandeo is an isolated build wrapper. All source writes stay in a fresh checkout.
-revision=51ad39740dd360bd40178168dc8d2ba8c41e04ff
+revision=33ef5ff1d8508ae9b1434a99400fe119f61483a9
 root=$(pwd)
 if [[ ! -f "$manifest" ]]; then
     stage=$(mktemp -d "$root/.web-source.XXXXXXXX")
@@ -74,7 +74,9 @@ if [[ "$PWD" != "$root" ]]; then
     [[ "$stage" == "$root"/.web-source.* ]] && rm -rf -- "$stage"
 fi
 # Reuse PC avatar code in WebGL. The vendor package flag remains off.
-printf '\n-define:GENIES_SDK\n' >> Assets/csc.rsp
+settings=ProjectSettings/ProjectSettings.asset
+sed -i '/^  scriptingDefineSymbols:/,/^  [^ ]/s/^    WebGL: .*/    WebGL: GENIES_SDK;TOOLBOX_FORCE_DEFAULT_LISTS;UNITY_POST_PROCESSING_STACK_V2/' "$settings"
+grep -q '^    WebGL: GENIES_SDK;' "$settings" || { echo 'Perfil de avatares ausente'; exit 1; }
 mkdir -p Assets/Editor
 cat > Assets/Editor/NandeoMobileImport.cs <<'CS'
 using UnityEngine;
