@@ -74,9 +74,7 @@ if [[ "$PWD" != "$root" ]]; then
     [[ "$stage" == "$root"/.web-source.* ]] && rm -rf -- "$stage"
 fi
 # Reuse PC avatar code in WebGL. The vendor package flag remains off.
-settings=ProjectSettings/ProjectSettings.asset
-sed -i 's/^    WebGL: UNITY_POST_PROCESSING_STACK_V2/    WebGL: GENIES_SDK;UNITY_POST_PROCESSING_STACK_V2/' "$settings"
-grep -q '^    WebGL: GENIES_SDK;' "$settings" || { echo 'Perfil de avatares ausente'; exit 1; }
+printf '\n-define:GENIES_SDK\n' >> Assets/csc.rsp
 mkdir -p Assets/Editor
 cat > Assets/Editor/NandeoMobileImport.cs <<'CS'
 using UnityEngine;
