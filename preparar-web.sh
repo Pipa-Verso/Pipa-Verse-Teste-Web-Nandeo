@@ -128,28 +128,7 @@ settings=ProjectSettings/ProjectSettings.asset
 sed -i '/^  scriptingDefineSymbols:/,/^  [^ ]/s/^    WebGL: .*/    WebGL: GENIES_SDK;TOOLBOX_FORCE_DEFAULT_LISTS;UNITY_POST_PROCESSING_STACK_V2/' "$settings"
 grep -q '^    WebGL: GENIES_SDK;' "$settings" || { echo 'Perfil de avatares ausente'; exit 1; }
 # Avoid duplicating geometry in combined meshes for the mobile test.
-if ! grep -q '^  - m_BuildTarget: WebGL
-cat > Assets/Editor/NandeoMobileImport.cs <<'CS'
-using UnityEngine;
-using UnityEditor;
-public sealed class NandeoMobileImport : AssetPostprocessor {
-    void OnPreprocessTexture() {
-        if (!assetPath.StartsWith("Assets/") || assetPath.Contains("/Editor/")) return;
-        var t = (TextureImporter)assetImporter;
-        if (t.textureShape != TextureImporterShape.Texture2D) return;
-        if (t.textureType != TextureImporterType.Default && t.textureType != TextureImporterType.NormalMap && t.textureType != TextureImporterType.Sprite) return;
-        var w = t.GetPlatformTextureSettings("WebGL");
-        int limit = t.textureType == TextureImporterType.Sprite || assetPath.ToLowerInvariant().Contains("/ui/") ? 1024 : 256;
-        w.name = "WebGL";
-        w.maxTextureSize = Mathf.Min(w.overridden ? w.maxTextureSize : t.maxTextureSize, limit);
-        w.overridden = true;
-        w.format = TextureImporterFormat.Automatic;
-        w.textureCompression = TextureImporterCompression.Compressed;
-        t.SetPlatformTextureSettings(w);
-    }
-}
-CS
-echo 'Nandeo: WebGL com avatares de PC e texturas para celular' "$settings"; then
+if ! grep -q '^  - m_BuildTarget: WebGL$' "$settings"; then
     sed -i '/^  m_BuildTargetBatching:/a\  - m_BuildTarget: WebGL\n    m_StaticBatching: 0\n    m_DynamicBatching: 0' "$settings"
 fi
 # Reduce embedded building images before glTF import, without changing geometry or IDs.
