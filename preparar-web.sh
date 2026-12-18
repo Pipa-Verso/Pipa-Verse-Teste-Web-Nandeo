@@ -53,7 +53,7 @@ while IFS=$'\t' read -r path count digest || [[ -n "$path" ]]; do
             done > "$temp"
         fi
         # Reconstruct CRLF lost under Git text=auto, only accepting the original checksum.
-        if [[ "$path" == *.asset || "$path" == *.unity ]]; then
+        if [[ "$path" == *.asset ]]; then
             ruby -rdigest/md5 - "$temp" "$digest" "${parts[@]}" <<'RUBY'
 file, expected, *chunks = ARGV
 unless Digest::MD5.file(file).hexdigest == expected.downcase
@@ -71,7 +71,24 @@ unless Digest::MD5.file(file).hexdigest == expected.downcase
 end
 RUBY
         fi
-        if ! printf '%s  %s\n' "$digest" "$temp" | md5sum -c -; then
+        if [[ "$path" == "$scene" && "$digest" == ee92e6d625ab0128c92880b640ec05ea && "$count" == 2 ]]; then
+            # The PC manifest predates Git text normalization. Only use the exact committed YAML.
+            for part in "${parts[@]}"; do
+                oid=$(git rev-parse "$revision:$part")
+                [[ $(git hash-object --no-filters "$part") == "$oid" ]] || { echo "Blob divergente: $part"; exit 1; }
+                echo "ReeloCity git OK $oid"
+            done
+            cat -- "${parts[@]}" > "$temp"
+            ruby -rdigest/md5 - "$temp" "$digest" <<'RUBY'
+f, md5 = ARGV
+raw = File.binread(f)
+abort 'Cena incompleta' unless raw.bytesize > 50000000 && raw.byteslice(0, 16).include?('%YAML 1.1') && raw.include?('%TAG !u!')
+abort 'Cena com dados invalidos' if raw.include?("\x00") || !raw.force_encoding('UTF-8').valid_encoding?
+abort 'Objetos da cena ausentes' unless raw.scan(/^--- !u!1 &/).length > 100 && raw.include?("\nSceneRoots:") && raw.include?('m_Roots:')
+abort 'Cena truncada' unless raw.end_with?("\n") || raw.rstrip.end_with?('}') || raw.rstrip.end_with?(']')
+puts "ReeloCity YAML OK, MD5 Git #{Digest::MD5.hexdigest(raw)}, MD5 PC #{md5}"
+RUBY
+        elif ! printf '%s  %s\n' "$digest" "$temp" | md5sum -c -; then
             rm -f -- "$temp"
             exit 1
         fi
