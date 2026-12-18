@@ -44,6 +44,14 @@ while IFS=$'\t' read -r path count digest || [[ -n "$path" ]]; do
         done
         temp=$(mktemp "$path.XXXXXX")
         cat -- "${parts[@]}" > "$temp"
+        # Recover only identical data from the previously validated snapshot.
+        if [[ "$path" == */FundoLago.asset && "$digest" == 8471cd84652cbb01e6c500ecc71977e7 ]]; then
+            prior=51ad39740dd360bd40178168dc8d2ba8c41e04ff
+            git fetch --depth=1 --filter=blob:none pcsource "$prior"
+            for part in "${parts[@]}"; do
+                git cat-file blob "$prior:$part"
+            done > "$temp"
+        fi
         # Reconstruct CRLF lost under Git text=auto, only accepting the original checksum.
         if [[ "$path" == *.asset || "$path" == *.unity ]]; then
             ruby -rdigest/md5 - "$temp" "$digest" "${parts[@]}" <<'RUBY'
