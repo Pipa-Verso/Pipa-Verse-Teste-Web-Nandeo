@@ -23,7 +23,7 @@ if [[ ! -f "$manifest" ]]; then
     git remote set-url --push pcsource DISABLED
     git config remote.pcsource.promisor true
     git config remote.pcsource.partialclonefilter blob:none
-    git sparse-checkout set "$project"
+    git sparse-checkout set "$project/Assets" "$project/Packages" "$project/ProjectSettings"
     GIT_TERMINAL_PROMPT=0 git fetch --depth=1 --filter=blob:none pcsource "$revision"
     git -c http.version=HTTP/1.1 checkout --detach FETCH_HEAD
     [[ $(git rev-parse HEAD) == "$revision" ]]
@@ -44,6 +44,25 @@ while IFS=$'\t' read -r path count digest || [[ -n "$path" ]]; do
         done
         temp=$(mktemp "$path.XXXXXX")
         cat -- "${parts[@]}" > "$temp"
+        # Reconstruct CRLF lost under Git text=auto, only accepting the original checksum.
+        if [[ "$path" == *.asset || "$path" == *.unity ]]; then
+            ruby -rdigest/md5 - "$temp" "$digest" "${parts[@]}" <<'RUBY'
+file, expected, *chunks = ARGV
+unless Digest::MD5.file(file).hexdigest == expected.downcase
+  abort 'Unexpected split count' unless chunks.size == 2
+  [3,1,2].each do |mask|
+    File.open(file, 'wb') do |out|
+      chunks.each_with_index do |part, i|
+        data = File.binread(part)
+        data.gsub!(/(?<!\r)\n/, "\r\n") if mask[i] == 1
+        out.write(data)
+      end
+    end
+    break if Digest::MD5.file(file).hexdigest == expected.downcase
+  end
+end
+RUBY
+        fi
         if ! printf '%s  %s\n' "$digest" "$temp" | md5sum -c -; then
             rm -f -- "$temp"
             exit 1
