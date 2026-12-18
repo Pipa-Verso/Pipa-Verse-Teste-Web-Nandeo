@@ -72,16 +72,22 @@ end
 RUBY
         fi
         if [[ "$path" == "$scene" && "$digest" == ee92e6d625ab0128c92880b640ec05ea && "$count" == 2 ]]; then
-            # The PC manifest predates Git text normalization. Only use the exact committed YAML.
+            # Read exact committed bytes before any working-tree conversion.
             for part in "${parts[@]}"; do
                 oid=$(git rev-parse "$revision:$part")
-                [[ $(git hash-object --no-filters "$part") == "$oid" ]] || { echo "Blob divergente: $part"; exit 1; }
+                git cat-file blob "$oid" > "$part.raw"
+                [[ $(git hash-object --no-filters "$part.raw") == "$oid" ]] || { echo "Blob divergente: $part"; exit 1; }
                 echo "ReeloCity git OK $oid"
             done
-            cat -- "${parts[@]}" > "$temp"
+            cat -- "${parts[@]/%/.raw}" > "$temp"
+            rm -- "${parts[@]/%/.raw}"
             ruby -rdigest/md5 - "$temp" "$digest" <<'RUBY'
 f, md5 = ARGV
 raw = File.binread(f)
+if Digest::MD5.hexdigest(raw) == md5
+  puts "ReeloCity MD5 PC OK"
+  exit 0
+end
 abort 'Cena incompleta' unless raw.bytesize > 50000000 && raw.byteslice(0, 16).include?('%YAML 1.1') && raw.include?('%TAG !u!')
 abort 'Cena com dados invalidos' if raw.include?("\x00") || !raw.force_encoding('UTF-8').valid_encoding?
 abort 'Objetos da cena ausentes' unless raw.scan(/^--- !u!1 &/).length > 100 && raw.include?("\nSceneRoots:") && raw.include?('m_Roots:')
